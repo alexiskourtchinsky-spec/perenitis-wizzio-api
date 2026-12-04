@@ -130,8 +130,15 @@ const SOURCE_CHANNELS = {
   parrainage: { name: 'Parrainage', envKey: 'FINOMEA_KEY_PARRAINAGE' }
 };
 
+// Canaux définis par le utm_campaign du lien (prioritaires sur tout le reste).
+// Pour en ajouter un : une ligne ici + la variable dans Vercel.
+const CAMPAIGN_CHANNELS = {
+  'nurturing-email-client-bilan': { name: 'nurturing-email-client-bilan', envKey: 'FINOMEA_KEY_NURTURING_BILAN' }
+};
+
 function detectChannel(utm, source) {
-  return SOURCE_CHANNELS[source] || CHANNELS.find(c => c.match(utm)) || null;
+  const camp = (utm.utm_campaign || '').trim().toLowerCase();
+  return CAMPAIGN_CHANNELS[camp] || SOURCE_CHANNELS[source] || CHANNELS.find(c => c.match(utm)) || null;
 }
 
 // ---------- Construction de la ligne Finomea ----------
