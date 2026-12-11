@@ -161,6 +161,8 @@ function buildFinomeaRow(lead, complementsInfo) {
     // Le "+" est conservé (+33…, +262…), sinon Finomea ne reconnaît pas l'indicatif
     phone: phoneDigits.length >= 9 ? (phoneRaw.startsWith('+') ? '+' : '') + phoneDigits : undefined,
     campaign: utm.utm_campaign || undefined,
+    // Identifiant du clic Google Ads (gclid, ou gbraid / wbraid sur iPhone) -> champ "Identifiant de suivi"
+    tracking_id: (utm.gclid || '').trim() || undefined,
     product_category: PRODUCT_BY_GOAL[goal] || PRODUCT_BY_SOURCE[source] || undefined,
     consent_prospecting: !(crm && crm.consent === false)
   };
@@ -188,20 +190,34 @@ function buildFinomeaRow(lead, complementsInfo) {
       clientNotes.push(`Enfants à charge : ${crm.children_count}`);
     }
 
-    dealNotes.push(`Source : ${SOURCE_LABEL[source] || source || 'Site'}`);
-    if (crm.goal_label) dealNotes.push(`Objectif : ${crm.goal_label}`);
-    if (crm.product) dealNotes.push(`Produit demandé : ${crm.product}`);
-    if (crm.amount_label) dealNotes.push(`Montant à placer : ${crm.amount_label}`);
-    if (crm.activity_label) dealNotes.push(`Activité : ${crm.activity_label}`);
-    if (income) dealNotes.push(`Revenu annuel déclaré : ${eur(income)}`);
-    if (tax) dealNotes.push(`Impôt payé déclaré : ${eur(tax)}`);
-    if (monthly) dealNotes.push(`Épargne mensuelle disponible : ${eur(monthly)}`);
+    // --- Résumé lisible pour l'appel (Jérémy n'a pas à chercher dans la fiche) ---
+    const join = arr => arr.filter(Boolean).join(' · ');
     const initial = toNum(crm.initial_invest);
-    if (initial) dealNotes.push(`Versement initial envisagé : ${eur(initial)}`);
-    if (crm.horizon_years) dealNotes.push(`Horizon : ${crm.horizon_years} ans`);
-    if (crm.credit_years) dealNotes.push(`Durée de crédit souhaitée : ${crm.credit_years} ans`);
     const down = toNum(crm.down_payment);
-    if (down) dealNotes.push(`Apport : ${eur(down)}`);
+    const age = crm.age_range || (crm.birth_year ? `${new Date().getFullYear() - Number(crm.birth_year)} ans` : '');
+    const enfants = (crm.children_count !== undefined && crm.children_count !== '')
+      ? (Number(crm.children_count) === 0 ? 'sans enfant à charge' : `${crm.children_count} enfant(s) à charge`) : '';
+
+    const projet = join([crm.goal_label, crm.product]);
+    const profil = join([age, crm.marital, enfants, crm.activity_label]);
+    const finances = join([
+      income ? `revenus ${eur(income)}/an` : '',
+      tax ? `impôt ${eur(tax)}` : '',
+      monthly ? `épargne ${eur(monthly)}/mois` : '',
+      crm.amount_label ? `à placer : ${crm.amount_label}` : '',
+      initial ? `versement initial ${eur(initial)}` : ''
+    ]);
+    const details = join([
+      crm.horizon_years ? `horizon ${crm.horizon_years} ans` : '',
+      crm.credit_years ? `crédit sur ${crm.credit_years} ans` : '',
+      down ? `apport ${eur(down)}` : ''
+    ]);
+
+    dealNotes.push('📞 À savoir pour l\'appel');
+    if (projet) dealNotes.push(`Projet : ${projet}`);
+    if (profil) dealNotes.push(`Profil : ${profil}`);
+    if (finances) dealNotes.push(`Finances : ${finances}`);
+    if (details) dealNotes.push(`Détails : ${details}`);
     if (crm.simulation) dealNotes.push(`Simulation : ${crm.simulation}`);
     if (crm.sponsor && (crm.sponsor.firstname || crm.sponsor.lastname)) {
       const sp = crm.sponsor;
@@ -211,6 +227,8 @@ function buildFinomeaRow(lead, complementsInfo) {
       dealNotes.push('Offre parrainage : 100 € pour le parrain et le filleul après souscription');
       clientNotes.push(`Parrainé par ${who}${sp.email ? ' (' + sp.email + ')' : ''}`);
     }
+    dealNotes.push('');
+    dealNotes.push(`Source : ${SOURCE_LABEL[source] || source || 'Site'}`);
   } else {
     // --- Ancien format : on garde le texte tel quel ---
     if (complementsInfo) dealNotes.push(complementsInfo);
@@ -220,11 +238,14 @@ function buildFinomeaRow(lead, complementsInfo) {
 
   // Attribution, toujours en fin de notes d'affaire
   if (crm) {
-    const parts = ['partner', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'gclid']
-      .filter(k => utm[k]).map(k => `${k}=${utm[k]}`);
-    if (parts.length) dealNotes.push(`UTM : ${parts.join(' | ')}`);
-    if (utm.landing_url) dealNotes.push(`LP : ${utm.landing_url}`);
-    if (utm.referrer) dealNotes.push(`Ref : ${utm.referrer}`);
+    // Origine, campagne et gclid ont leurs propres champs : on ne garde ici que ce qui manque
+    if (utm.partner) dealNotes.push(`Partenaire : ${utm.partner}`);
+    if (utm.utm_term) dealNotes.push(`Mot-clé : ${utm.utm_term}`);
+    if (utm.landing_url) {
+      let page = utm.landing_url;
+      try { page = new URL(utm.landing_url).pathname; } catch (e) {}
+      dealNotes.push(`Page : ${page}`);
+    }
   }
 
   if (dealNotes.length) row.deal_notes = dealNotes.join('\n');
